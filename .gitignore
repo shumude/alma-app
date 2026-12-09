@@ -1,0 +1,25 @@
+.DS_Store
+*.swp
+*.swo
+node_modules/
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pem
+*.key
+*.jks
+*.mobileprovision
+*service-account*.json
+sentry.properties.local
+.xcode.env.local
+
+# Local tooling
+.mcp.json
+.claude/
+.gemini/
+.vscode/
+supabase/.temp/

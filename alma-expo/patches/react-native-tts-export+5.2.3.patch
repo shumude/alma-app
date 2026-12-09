@@ -1,0 +1,125 @@
+diff --git a/node_modules/react-native-tts-export/ios/TextToSpeech/TextToSpeech.m b/node_modules/react-native-tts-export/ios/TextToSpeech/TextToSpeech.m
+index b034488..06781b6 100644
+--- a/node_modules/react-native-tts-export/ios/TextToSpeech/TextToSpeech.m
++++ b/node_modules/react-native-tts-export/ios/TextToSpeech/TextToSpeech.m
+@@ -114,13 +114,12 @@ + (BOOL)requiresMainQueueSetup
+     }
+ 
+     float rate = [[params valueForKey:@"rate"] floatValue];
+-    if (rate) {
+-        if(rate > AVSpeechUtteranceMinimumSpeechRate && rate < AVSpeechUtteranceMaximumSpeechRate) {
+-            utterance.rate = rate;
+-        } else {
+-            reject(@"bad_rate", @"Wrong rate value", nil);
+-            return;
+-        }
++    if (rate > 0) {
++        // Clamp rate to valid range instead of rejecting
++        // AVSpeechUtteranceMinimumSpeechRate is typically 0.0, AVSpeechUtteranceMaximumSpeechRate is typically 1.0
++        float clampedRate = fmaxf(AVSpeechUtteranceMinimumSpeechRate, fminf(rate, AVSpeechUtteranceMaximumSpeechRate));
++        utterance.rate = clampedRate;
++        RCTLogInfo(@"[TTS Export] Using rate: %f (requested: %f, min: %f, max: %f)", clampedRate, rate, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceMaximumSpeechRate);
+     } else if (_defaultRate) {
+         utterance.rate = _defaultRate;
+     }
+@@ -130,6 +129,7 @@ + (BOOL)requiresMainQueueSetup
+     }
+   
+     __block AVAudioFile* output;
++    __block BOOL promiseResolved = NO;
+     NSString* documentsPath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)[0];
+     NSURL* outputURL = [NSURL fileURLWithPath:[documentsPath stringByAppendingPathComponent:[filename stringByAppendingPathExtension:@"caf"]]];
+ 
+@@ -141,29 +141,86 @@ + (BOOL)requiresMainQueueSetup
+       return;
+     }
+ 
++    RCTLogInfo(@"[TTS Export] Starting writeUtterance with voice: %@, rate: %f", utterance.voice.identifier, utterance.rate);
++
++    // Send debug event
++    [self sendEventWithName:@"tts-export" body:@{
++      @"event": @"start",
++      @"voice": utterance.voice.identifier ?: @"unknown",
++      @"rate": @(utterance.rate)
++    }];
++
++    __block int bufferCount = 0;
++    __block unsigned long totalFrames = 0;
++
+     [self.synthesizer writeUtterance:utterance toBufferCallback:^(AVAudioBuffer * _Nonnull buffer) {
++      if (promiseResolved) {
++        return;
++      }
++
+       if (![buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
+-        reject(@"AVAudio Error", @"Unknown buffer type", nil);
++        RCTLogError(@"[TTS Export] ERROR: Unknown buffer type: %@", NSStringFromClass([buffer class]));
++        if (!promiseResolved) {
++          promiseResolved = YES;
++          reject(@"AVAudio Error", @"Unknown buffer type", nil);
++        }
+         return;
+       }
+       AVAudioPCMBuffer* pcmBuffer = (AVAudioPCMBuffer *)buffer;
++      bufferCount++;
++      totalFrames += pcmBuffer.frameLength;
++
++      // Send buffer info for first 3 buffers and the final buffer
++      if (bufferCount <= 3 || pcmBuffer.frameLength == 0) {
++        RCTLogInfo(@"[TTS Export] Buffer #%d: frameLength=%u, totalFrames=%lu, format=%@",
++                   bufferCount, (unsigned int)pcmBuffer.frameLength, totalFrames, pcmBuffer.format);
++
++        [self sendEventWithName:@"tts-export" body:@{
++          @"event": @"buffer",
++          @"bufferNumber": @(bufferCount),
++          @"frameLength": @(pcmBuffer.frameLength),
++          @"totalFrames": @(totalFrames),
++          @"sampleRate": @(pcmBuffer.format.sampleRate),
++          @"channels": @(pcmBuffer.format.channelCount)
++        }];
++      }
++
+       if (pcmBuffer.frameLength == 0) {
+-        // Done
+-        resolve(output.url.absoluteString);
++        // Done - ensure output file was actually created
++        if (!promiseResolved) {
++          promiseResolved = YES;
++          if (output != nil && output.url != nil) {
++            resolve(output.url.absoluteString);
++          } else {
++            reject(@"AVAudio Error", @"No audio data was generated. This voice may not support file export.", nil);
++          }
++        }
+         return;
+       } else {
+         if (output == nil) {
+           NSError* error = nil;
+-          output = [[AVAudioFile alloc] initForWriting:outputURL settings:pcmBuffer.format.settings commonFormat: AVAudioPCMFormatInt16 interleaved: NO error:&error];
++          // Use the native format from the buffer instead of forcing Int16 conversion
++          output = [[AVAudioFile alloc] initForWriting:outputURL settings:pcmBuffer.format.settings error:&error];
+           if (error != nil) {
+-            reject(@"AVAudio Error", @"Load AVAudio file failed", error);
++            if (!promiseResolved) {
++              promiseResolved = YES;
++              reject(@"AVAudio Error", @"Load AVAudio file failed", error);
++            }
+             return;
+           }
++
++          [self sendEventWithName:@"tts-export" body:@{
++            @"event": @"fileCreated",
++            @"format": pcmBuffer.format.description
++          }];
+         }
+         NSError* error = nil;
+         [output writeFromBuffer:pcmBuffer error:&error];
+         if (error != nil) {
+-          reject(@"AVAudio Error", @"Write AVAudio file failed", error);
++          if (!promiseResolved) {
++            promiseResolved = YES;
++            reject(@"AVAudio Error", @"Write AVAudio file failed", error);
++          }
+           return;
+         }
+       }

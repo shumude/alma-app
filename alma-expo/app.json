@@ -1,0 +1,104 @@
+{
+  "expo": {
+    "react-native-google-mobile-ads": {
+      "android_app_id": "ca-app-pub-3940256099942544~3347511713",
+      "ios_app_id": "ca-app-pub-3940256099942544~1458002511"
+    },
+    "name": "Alma",
+    "slug": "alma-expo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/Alma-icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-black.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#000000"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.almaappxyz.alma",
+      "buildNumber": "8",
+      "deploymentTarget": "17.0",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "NSMicrophoneUsageDescription": "Microphone access is used to record audio and show a live audio visualizer.",
+        "NSAppleIntelligenceUsageDescription": "We use Apple Intelligence to provide on-device question answering about your content.",
+        "NSCameraUsageDescription": "Camera access is used to take photos of study materials.",
+        "NSPhotoLibraryUsageDescription": "Photo library access is used to select photos of study materials.",
+        "NSUserTrackingUsageDescription": "We use tracking to show you personalized ads when you run out of credits. You can manage this preference in Settings at any time.",
+        "GADApplicationIdentifier": "ca-app-pub-3940256099942544~1458002511",
+        "UIDesignRequiresCompatibility": true
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/Alma-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "package": "com.alma.expo",
+      "edgeToEdgeEnabled": true,
+      "googleServicesFile": "./google-services.json"
+    },
+    "web": {
+      "favicon": "./assets/Alma-icon.png"
+    },
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_APP_RESUME",
+      "fallbackToCacheTimeout": 30000
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Alma to access your microphone for audio recording."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.0",
+            "swiftPackageManagerDependencies": [
+              {
+                "name": "WhisperKit",
+                "url": "https://github.com/argmax-ai/WhisperKit.git",
+                "majorVersion": 0,
+                "minorVersion": 1
+              }
+            ]
+          }
+        }
+      ],
+      "./plugins/pdf-text-module/withPDFTextModule",
+      "./plugins/whisper-module/withWhisperModule",
+      "./plugins/apple-fm-module/withAppleFoundationModels",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "android_app_id": "ca-app-pub-3940256099942544~3347511713",
+          "ios_app_id": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "project": "react-native",
+          "organization": "your-sentry-org"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "YOUR_EAS_PROJECT_ID"
+      }
+    }
+  }
+}

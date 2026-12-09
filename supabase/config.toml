@@ -1,0 +1,55 @@
+# Edge function settings.
+#
+# verify_jwt is set explicitly for every function so the gateway behaviour is
+# never left to a default. `true` means the Supabase gateway rejects any request
+# without a valid session JWT before the function runs. `false` is used only
+# where a caller cannot send a user JWT; those functions authenticate the
+# request themselves (see the comment on each entry) and must keep doing so.
+
+[functions.cleanup-tts]
+verify_jwt = false # scheduled job: authenticated in-function by the x-cron-secret header (TTS_CACHE_CRON_SECRET), fails closed
+
+[functions.compress-content]
+verify_jwt = true
+
+[functions.convert-and-transcribe]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.expand]
+verify_jwt = true
+
+[functions.generate-notes]
+verify_jwt = true
+
+[functions.generate-outline]
+verify_jwt = true
+
+[functions.generate-practice]
+verify_jwt = true
+
+[functions.kokoro-tts]
+verify_jwt = true
+
+[functions.podcast-audio]
+verify_jwt = false # called by process-podcast-jobs with only X-Custom-Auth (PODCAST_SCRIPT_AUTH_KEY); the app's JWT calls are verified in-function
+
+[functions.podcast-outline]
+verify_jwt = true
+
+[functions.podcast-script]
+verify_jwt = false # called by process-podcast-jobs with only X-Custom-Auth (PODCAST_SCRIPT_AUTH_KEY); JWT calls are verified in-function
+
+[functions.process-podcast-jobs]
+verify_jwt = false # called by podcast-script with only X-Custom-Auth (PODCAST_SCRIPT_AUTH_KEY); the app's JWT calls are verified in-function
+
+[functions.qa]
+verify_jwt = true
+
+[functions.summarize]
+verify_jwt = true
+
+[functions.youtube-transcribe]
+verify_jwt = true
