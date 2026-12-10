@@ -53,8 +53,13 @@
 --   5. The 'plus' tier is set by a payment webhook that is not part of this
 --      repository (see alma-expo/src/contexts/RevenueCatContext.tsx:111). It is
 --      expected to run with the service role.
---   6. The profiles table is not defined in any migration; its shape is
---      reconstructed from alma-expo/src/components/AskView.tsx:158.
+--   6. The original project has no profiles table. The app reads
+--      profiles.is_premium (alma-expo/src/components/AskView.tsx:158) and
+--      treats a failed read as "not premium"; a minimal table is created here
+--      so that read works.
+--   7. Tables, enums, constraints, triggers and scheduled jobs were checked
+--      against the original project's live schema. The credit functions here
+--      are stricter than the originals (caller checks, amount limits).
 -- =============================================================================
 
 
@@ -200,7 +205,8 @@ CREATE TABLE IF NOT EXISTS public.sources (
 -- status values written by the edge functions (process-podcast-jobs,
 -- podcast-script, podcast-audio) and read by the client (api.ts:566):
 --   pending -> script_generating -> script_complete -> audio_generating
---   -> complete                       (failure states: failed_script, failed_audio)
+--   -> complete        (failure states: failed_script, failed_audio, failed_timeout;
+--                       failed_timeout is set by the optional watchdog in section 10)
 -- audio_url holds the storage path (not a URL) of the mp3 in alma-uploads.
 -- error_internal is for operators; it is readable by the owner through RLS.
 CREATE TABLE IF NOT EXISTS public.podcasts (
@@ -248,6 +254,7 @@ CREATE TABLE IF NOT EXISTS public.user_progress (
   xp          integer NOT NULL DEFAULT 0,
   updated_at  timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT user_progress_pkey PRIMARY KEY (id),
+  CONSTRAINT user_progress_user_id_source_id_key UNIQUE (user_id, source_id),
   CONSTRAINT user_progress_source_id_fkey FOREIGN KEY (source_id)
     REFERENCES public.sources (id) ON DELETE CASCADE
 );
@@ -266,6 +273,7 @@ CREATE TABLE IF NOT EXISTS public.usage_events (
   cost_dollars numeric(10, 6) NOT NULL DEFAULT 0,
   token_usage jsonb,
   metadata    jsonb,
+  revenue_cents integer DEFAULT 0,
   CONSTRAINT usage_events_pkey PRIMARY KEY (id)
 );
 
@@ -316,6 +324,38 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   is_premium boolean NOT NULL DEFAULT false,
   created_at timestamptz DEFAULT now()
 );
+
+
+-- ---- updated_at triggers ------------------------------------------------------
+-- groups, podcasts and user_progress keep updated_at current on every UPDATE.
+-- The podcast watchdog (section 10) relies on podcasts.updated_at.
+CREATE OR REPLACE FUNCTION public.touch_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.touch_updated_at() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_groups_touch ON public.groups;
+CREATE TRIGGER trg_groups_touch
+  BEFORE UPDATE ON public.groups
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
+DROP TRIGGER IF EXISTS trg_podcasts_touch ON public.podcasts;
+CREATE TRIGGER trg_podcasts_touch
+  BEFORE UPDATE ON public.podcasts
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
+DROP TRIGGER IF EXISTS trg_progress_touch ON public.user_progress;
+CREATE TRIGGER trg_progress_touch
+  BEFORE UPDATE ON public.user_progress
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
 
 -- =============================================================================
@@ -948,7 +988,13 @@ BEGIN
   RETURNING t.credits_balance, t.credits_earned_from_ads
   INTO v_new_balance, v_earned;
 
-  IF NOT FOUND THEN
+  IF FOUND AND NOT v_is_service THEN
+    INSERT INTO public.usage_events (user_id, event_type, provider, cost_dollars, revenue_cents, metadata)
+    VALUES (p_user_id, 'ad_impression', 'admob', 0, 50,
+            jsonb_build_object('credits_earned', p_amount, 'monthly_total', v_earned));
+  END IF;
+
+  IF v_new_balance IS NULL THEN
     SELECT t.credits_earned_from_ads INTO v_earned
     FROM public.user_usage_tracking t
     WHERE t.user_id = p_user_id AND t.period_start = v_start;
@@ -1411,6 +1457,21 @@ CREATE POLICY alma_uploads_delete_own ON storage.objects
 --
 -- CREATE EXTENSION IF NOT EXISTS pg_cron;
 -- CREATE EXTENSION IF NOT EXISTS pg_net;
+--
+-- Podcast watchdog (recommended): marks podcast jobs that have been stuck for
+-- more than 30 minutes as failed, so the app stops waiting for them.
+--
+-- SELECT cron.schedule(
+--   'podcast-watchdog',
+--   '*/5 * * * *',
+--   $cron$
+--     UPDATE public.podcasts
+--     SET status = 'failed_timeout',
+--         error_internal = 'Processing timeout - job stuck for more than 30 minutes'
+--     WHERE status IN ('script_generating', 'audio_generating')
+--       AND updated_at < now() - interval '30 minutes';
+--   $cron$
+-- );
 --
 -- SELECT cron.schedule(
 --   'alma-cleanup-tts-daily',

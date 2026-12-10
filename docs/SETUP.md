@@ -89,9 +89,12 @@ supabase functions deploy
 - Functions that call each other send `X-Custom-Auth: <PODCAST_SCRIPT_AUTH_KEY>`.
 - Database functions the app calls directly (`add_credits`, `increment_usage`, and so on) only act on the caller's own row.
 
-### Optional: scheduled TTS cache cleanup
+### Scheduled jobs
 
-The end of the baseline SQL has a commented-out `pg_cron` job that calls `cleanup-tts` daily. Enable `pg_cron` and `pg_net`, fill in the placeholders and run it from the SQL editor.
+The end of the baseline SQL has two commented-out `pg_cron` jobs. Enable `pg_cron` and `pg_net`, fill in the placeholders and run them from the SQL editor.
+
+- **Podcast watchdog (recommended):** every 5 minutes, marks podcast jobs stuck for more than 30 minutes as failed so the app stops waiting.
+- **TTS cache cleanup (optional):** calls `cleanup-tts` daily.
 
 ## 5. Configure and run the app
 
@@ -128,7 +131,7 @@ The app uses native modules (WhisperKit, Apple Foundation Models, track player),
 
 ## Things this repository does not include
 
-- **Subscription webhook.** Nothing here moves a user to the `plus` tier in the database when they subscribe. Add a RevenueCat webhook (an edge function using the service role) that sets `user_usage_tracking.tier` and `profiles.is_premium`.
+- **Subscription webhook.** The function that moves a user to the `plus` tier when they subscribe is not in this repository yet. Until it is added, write a RevenueCat webhook (an edge function using the service role, protected by a shared secret) that sets `user_usage_tracking.tier` and `profiles.is_premium`.
 - **Audio converter worker.** `convert-and-transcribe` can hand unsupported audio formats to an external converter (`CONVERTER_URL`, `REPLICATE_CONVERTER_WORKER_TOKEN`). The app records in formats Whisper accepts directly, so this is not needed for normal use.
 - **Android project.** Run `npx expo prebuild --platform android` to generate it and replace `google-services.json` with your own.
 

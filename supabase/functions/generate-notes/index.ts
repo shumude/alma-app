@@ -90,6 +90,7 @@ function getNotesPrompt(content, depth) {
     "",
     "**Content guidelines**",
     "- Prioritize comprehension: definitions, formulas, and quick examples.",
+    "- IMPORTANT !!! If the material is school or studies, teach them while making notes. essentially make it very simple to almost be a replacement but also complements the lecture. Make it beginner friendly and intuitive.",
     "- **Balance text with visuals (tables/diagrams)** - tables are particularly useful for organizing multiple related items.",
     "- Use all of the abilities you have with latex, mermaid, and markdown tables to help",
     "- If the source info is incomplete, fill small gaps naturally. Make sure the notes are self-contained and useful for independent study. So understand the content's coverage and concepts before generating notes.",
