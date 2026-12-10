@@ -105,21 +105,21 @@ function getNotesPrompt(content, depth) {
     userPrompt
   };
 }
+// Characters are built from their code points so this file stays free of
+// invisible characters and unicode escape sequences.
+const ch = (...codes) => String.fromCharCode(...codes);
+// Zero-width space (U+200B), zero-width non-joiner (U+200C), zero-width joiner
+// (U+200D), word joiner (U+2060), soft hyphen (U+00AD), line and paragraph
+// separators (U+2028, U+2029) and the byte order mark (U+FEFF)
+const INVISIBLE_CHARS = new RegExp('[' + ch(0x200B, 0x200C, 0x200D, 0x2060, 0x00AD, 0x2028, 0x2029, 0xFEFF) + ']', 'g');
+const CURLY_SINGLE_QUOTES = new RegExp('[' + ch(0x2018, 0x2019) + ']', 'g');
+const CURLY_DOUBLE_QUOTES = new RegExp('[' + ch(0x201C, 0x201D) + ']', 'g');
+const NON_BREAKING_SPACE = new RegExp(ch(0x00A0), 'g');
+const EN_EM_DASHES = new RegExp('[' + ch(0x2013, 0x2014) + ']', 'g');
+
 // Remove invisible characters that break LaTeX rendering
 function removeInvisibleCharacters(text) {
-  return text
-    // Remove zero-width spaces (U+200B)
-    .replace(/\u200B/g, '')
-    // Remove zero-width non-joiner (U+200C)
-    .replace(/\u200C/g, '')
-    // Remove zero-width joiner (U+200D)
-    .replace(/\u200D/g, '')
-    // Remove word joiner (U+2060)
-    .replace(/\u2060/g, '')
-    // Remove soft hyphen (U+00AD)
-    .replace(/\u00AD/g, '')
-    // Remove other common invisible/control characters
-    .replace(/[\u2028\u2029\uFEFF]/g, '');
+  return text.replace(INVISIBLE_CHARS, '');
 }
 
 // Fallback: filter to ASCII-safe LaTeX characters only
@@ -179,10 +179,10 @@ function sanitizeMathSegments(markdown) {
 
   const clean = (s) => {
     return decodeHtmlEntities(removeInvisibleCharacters(s))
-      .replace(/[\u2018\u2019]/g, "'")
-      .replace(/[\u201C\u201D]/g, '"')
-      .replace(/[\u00A0]/g, ' ')
-      .replace(/[\u2013\u2014]/g, '-')
+      .replace(CURLY_SINGLE_QUOTES, "'")
+      .replace(CURLY_DOUBLE_QUOTES, '"')
+      .replace(NON_BREAKING_SPACE, ' ')
+      .replace(EN_EM_DASHES, '-')
       .replace(/\s+/g, ' ') // collapse whitespace inside math
       .trim();
   };
@@ -282,8 +282,8 @@ function unicodeMathToLatex(text) {
     // Special characters
     '′': "'", // Prime
     'ˉ': '', // Macron - remove it
-    '\u00A0': ' ', // Non-breaking space
-    '\u2009': ' ', // Thin space
+    [ch(0x00A0)]: ' ', // Non-breaking space
+    [ch(0x2009)]: ' ', // Thin space
     '−': '-', // Minus sign
     '–': '-', '—': '-', // Dashes
   };
@@ -397,10 +397,10 @@ async function cleanMermaidDiagrams(markdown) {
       '—': '-',
       '−': '-',
       // Quotes
-      '\u201C': '"',
-      '\u201D': '"',
-      '\u2018': "'",
-      '\u2019': "'",
+      [ch(0x201C)]: '"',
+      [ch(0x201D)]: '"',
+      [ch(0x2018)]: "'",
+      [ch(0x2019)]: "'",
       // Other common symbols
       '°': 'deg',
       '¹': '1',
