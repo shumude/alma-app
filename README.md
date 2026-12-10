@@ -4,6 +4,13 @@ An AI learning companion for iOS, built with React Native (Expo) and Supabase. A
 
 This repository contains everything needed to run your own copy: the app, the backend functions and the database schema.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Home screen with quick actions and recent sources" width="200">
+  <img src="docs/screenshots/notes.png" alt="Generated notes from a lecture" width="200">
+  <img src="docs/screenshots/features.png" alt="Notes, podcasts, flashcards and quizzes" width="200">
+  <img src="docs/screenshots/quiz.png" alt="Practice quiz with answer feedback" width="200">
+</p>
+
 | Path | What it is |
 | --- | --- |
 | `alma-expo/` | The Expo app |
