@@ -4,7 +4,12 @@ import { logCost, extractOpenRouterCost } from '../_shared/cost-tracker.ts';
 import { resolveCaller } from '../_shared/auth.ts';
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
 const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-const DEEPSEEK_MODEL = "amazon/nova-2-lite-v1";
+// Primary compression model, called through OpenRouter. (The constant keeps its
+// old name; the model has changed over time.)
+const DEEPSEEK_MODEL = "qwen/qwen4-35b-a3b";
+// List price in dollars per million tokens, used to charge credits only when
+// OpenRouter's response does not include the actual cost.
+const PRIMARY_PRICE_PER_M = { input: 0.024, output: 0.144 };
 const FALLBACK_MODEL = "gpt-5-nano-2025-08-07";
 const MAX_CONTENT_LENGTH = 600000; // 600k chars (~150k tokens)
 // --- CORS helper ---
@@ -239,18 +244,18 @@ Deno.serve(async (req)=>{
     let levelUsed = levelKey;
     let fullResponse; // Store full API response for cost extraction
 
-    // Try DeepSeek first (free via OpenRouter)
+    // Try the primary model first (via OpenRouter)
     if (OPENROUTER_API_KEY) {
       try {
-        console.log("🚀 Attempting compression with DeepSeek (free)...");
+        console.log(`🚀 Attempting compression with ${DEEPSEEK_MODEL}...`);
         const result = await compressWithModel(processContent, DEEPSEEK_MODEL, OPENROUTER_API_KEY, false, promptToUse, tuningToUse);
         compressed = result.compressed;
         usage = result.usage;
         fullResponse = result.fullResponse;
         modelUsed = DEEPSEEK_MODEL;
-        console.log("✅ DeepSeek compression successful");
+        console.log(`✅ ${DEEPSEEK_MODEL} compression successful`);
       } catch (deepseekError) {
-        console.warn(`⚠️  DeepSeek failed: ${deepseekError}. Falling back to ${FALLBACK_MODEL}...`);
+        console.warn(`⚠️  ${DEEPSEEK_MODEL} failed: ${deepseekError}. Falling back to ${FALLBACK_MODEL}...`);
         // Fallback to gpt-5-nano
         if (!OPENAI_API_KEY) {
           return cors(JSON.stringify({
@@ -287,13 +292,7 @@ Deno.serve(async (req)=>{
     let tokenUsage = usage;
 
     if (userId && fullResponse) {
-      // For OpenRouter (DeepSeek), extract cost from response using helper
-      if (modelUsed === DEEPSEEK_MODEL && !fullResponse.usage) {
-        // If OpenRouter didn't return usage info, treat as free
-        const extracted = extractOpenRouterCost(fullResponse);
-        cost = extracted.cost;
-        tokenUsage = extracted.tokenUsage;
-      } else if (modelUsed === FALLBACK_MODEL) {
+      if (modelUsed === FALLBACK_MODEL) {
         // OpenAI gpt-5-nano: $0.05/M input, $0.40/M output
         const inputTokens = usage?.prompt_tokens || 0;
         const outputTokens = usage?.completion_tokens || 0;
@@ -304,10 +303,18 @@ Deno.serve(async (req)=>{
           total_tokens: usage?.total_tokens || (inputTokens + outputTokens)
         };
       } else {
-        // Generic OpenRouter cost extraction
+        // OpenRouter reports the actual cost of the request in usage.cost
         const extracted = extractOpenRouterCost(fullResponse);
         cost = extracted.cost;
         tokenUsage = extracted.tokenUsage;
+        if (!(cost > 0)) {
+          // No cost in the response: charge from the list price so a paid
+          // request is never treated as free
+          const inputTokens = usage?.prompt_tokens || 0;
+          const outputTokens = usage?.completion_tokens || 0;
+          cost = (inputTokens / 1000000) * PRIMARY_PRICE_PER_M.input + (outputTokens / 1000000) * PRIMARY_PRICE_PER_M.output;
+          console.warn(`[COMPRESS] No cost in OpenRouter response; estimated $${cost.toFixed(6)} from token counts`);
+        }
       }
 
       try {
@@ -352,6 +359,8 @@ Deno.serve(async (req)=>{
             console.error('[COMPRESS] Failed to deduct credits:', deductError);
           } else if (deductResult?.success) {
             console.log('[COMPRESS] Credits deducted successfully, new balance:', deductResult.new_balance);
+          } else {
+            console.error('[COMPRESS] Credits were not deducted:', JSON.stringify(deductResult));
           }
         }
       }
