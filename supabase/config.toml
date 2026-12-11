@@ -48,6 +48,9 @@ verify_jwt = false # called by podcast-script with only X-Custom-Auth (PODCAST_S
 [functions.qa]
 verify_jwt = true
 
+[functions.revenuecat-webhook]
+verify_jwt = false # called by RevenueCat, which cannot send a user JWT: authenticated in-function by the Authorization header (REVENUECAT_WEBHOOK_SECRET), fails closed
+
 [functions.summarize]
 verify_jwt = true
 

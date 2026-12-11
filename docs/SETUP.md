@@ -72,8 +72,10 @@ supabase secrets set \
 | `RAPIDAPI_KEY` | youtube-transcribe | |
 | `PODCAST_SCRIPT_AUTH_KEY` | process-podcast-jobs, podcast-script, podcast-audio | Shared secret for calls between these functions. Without it the podcast pipeline refuses to run. |
 | `TTS_CACHE_CRON_SECRET` | cleanup-tts | Without it the cleanup job rejects every request. |
+| `REVENUECAT_WEBHOOK_SECRET` | revenuecat-webhook | Only if you sell subscriptions. Without it the webhook rejects every request. |
+| `REVENUECAT_API_KEY` | revenuecat-webhook | Optional, recommended. A RevenueCat secret API key, used to confirm each user's subscription with RevenueCat. |
 
-Optional settings: `OPENROUTER_MODEL`, `OPENROUTER_MATH_NORMALIZER_MODEL`, `REPLICATE_MODEL_VERSION`, `SUPABASE_BUCKET_DEST`, `SUPABASE_BUCKET_TTS`, `TTS_CACHE_TTL_DAYS`, `TTS_CACHE_CLEANUP_BATCH`, `WEBHOOK_URL`.
+Optional settings: `OPENROUTER_MODEL`, `OPENROUTER_MATH_NORMALIZER_MODEL`, `REPLICATE_MODEL_VERSION`, `SUPABASE_BUCKET_DEST`, `SUPABASE_BUCKET_TTS`, `TTS_CACHE_TTL_DAYS`, `TTS_CACHE_CLEANUP_BATCH`, `WEBHOOK_URL`, `REVENUECAT_ENTITLEMENT_ID`, `REVENUECAT_IGNORE_SANDBOX`.
 
 ## 4. Deploy the functions
 
@@ -81,7 +83,7 @@ Optional settings: `OPENROUTER_MODEL`, `OPENROUTER_MATH_NORMALIZER_MODEL`, `REPL
 supabase functions deploy
 ```
 
-`supabase/config.toml` sets `verify_jwt` for each function. Four functions (`process-podcast-jobs`, `podcast-script`, `podcast-audio`, `cleanup-tts`) have it off because they are called without a user token; they check the shared secret or the user token themselves.
+`supabase/config.toml` sets `verify_jwt` for each function. Five functions (`process-podcast-jobs`, `podcast-script`, `podcast-audio`, `cleanup-tts`, `revenuecat-webhook`) have it off because they are called without a user token; they check a shared secret or the user token themselves.
 
 ### How requests are authenticated
 
@@ -95,6 +97,19 @@ The end of the baseline SQL has two commented-out `pg_cron` jobs. Enable `pg_cro
 
 - **Podcast watchdog (recommended):** every 5 minutes, marks podcast jobs stuck for more than 30 minutes as failed so the app stops waiting.
 - **TTS cache cleanup (optional):** calls `cleanup-tts` daily.
+
+### Subscriptions (optional)
+
+The app only detects a subscription; the database learns about it from RevenueCat through the `revenuecat-webhook` function, which moves the user between the `free` and `plus` tiers.
+
+1. Generate a secret (`openssl rand -hex 32`) and set it as `REVENUECAT_WEBHOOK_SECRET`.
+2. In RevenueCat, open your project's **Integrations → Webhooks** and add a webhook:
+   - URL: `https://<your-project-ref>.supabase.co/functions/v1/revenuecat-webhook`
+   - Authorization header value: the same secret.
+3. Recommended: create a RevenueCat **secret** API key and set it as `REVENUECAT_API_KEY`. The function then asks RevenueCat for the user's current entitlement on every event instead of trusting the event alone, so late or out-of-order events cannot leave the wrong tier behind.
+4. Send a test event from the RevenueCat webhook page. It should be answered with 200; a 401 means the two secrets differ.
+
+The entitlement is called `Alma-Plus` in the app (`RevenueCatContext.tsx`). If you rename it, set `REVENUECAT_ENTITLEMENT_ID` to match. Set `REVENUECAT_IGNORE_SANDBOX=true` in production if sandbox purchases should not grant access.
 
 ## 5. Configure and run the app
 
@@ -131,7 +146,6 @@ The app uses native modules (WhisperKit, Apple Foundation Models, track player),
 
 ## Things this repository does not include
 
-- **Subscription webhook.** The function that moves a user to the `plus` tier when they subscribe is not in this repository yet. Until it is added, write a RevenueCat webhook (an edge function using the service role, protected by a shared secret) that sets `user_usage_tracking.tier` and `profiles.is_premium`.
 - **Audio converter worker.** `convert-and-transcribe` can hand unsupported audio formats to an external converter (`CONVERTER_URL`, `REPLICATE_CONVERTER_WORKER_TOKEN`). The app records in formats Whisper accepts directly, so this is not needed for normal use.
 - **Android project.** Run `npx expo prebuild --platform android` to generate it and replace `google-services.json` with your own.
 
@@ -140,4 +154,4 @@ The app uses native modules (WhisperKit, Apple Foundation Models, track player),
 - **Ad rewards trust the client.** `add_credits` and `add_credits_from_ad` are capped (100 credits per call, 100 per month) but cannot tell whether an ad was actually watched. For production, grant rewards from an AdMob server-side verification callback and revoke those functions from `authenticated`.
 - **Reviewer login.** If `EXPO_PUBLIC_REVIEWER_EMAIL` is set, that one address signs in with a password instead of an email code (for App Store review). Create that user in Supabase with a strong password, or leave the variable empty.
 - **Sentry.** `App.tsx` sets `sendDefaultPii: true`. Turn it off if you do not want user details in crash reports.
-- Keep the service role key and the two generated secrets out of the app and out of git.
+- Keep the service role key and the generated secrets out of the app and out of git.

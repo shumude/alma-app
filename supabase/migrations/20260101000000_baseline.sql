@@ -50,9 +50,9 @@
 --      20251114000000_fix_ad_reward_monthly_limit.sql, not the older 10/4/100/20
 --      set in 20251117000001_rename_pro_to_plus.sql. Table column defaults stay
 --      exactly as in the original schema listing.
---   5. The 'plus' tier is set by a payment webhook that is not part of this
---      repository (see alma-expo/src/contexts/RevenueCatContext.tsx:111). It is
---      expected to run with the service role.
+--   5. The 'plus' tier is set by the revenuecat-webhook edge function through
+--      set_user_tier(), with the service role (the app only detects the
+--      entitlement, see alma-expo/src/contexts/RevenueCatContext.tsx:111).
 --   6. The original project has no profiles table. The app reads
 --      profiles.is_premium (alma-expo/src/components/AskView.tsx:158) and
 --      treats a failed read as "not premium"; a minimal table is created here
@@ -856,6 +856,60 @@ BEGIN
 END;
 $$;
 
+-- ---- set_user_tier (payment webhook only) -------------------------------------
+-- Called by the revenuecat-webhook edge function with the service role:
+-- rpc('set_user_tier', { p_user_id, p_tier }) with p_tier 'plus' or 'free'.
+-- Sets the tier and its limits on the user's row for the current month and
+-- keeps profiles.is_premium in step. Later months inherit the tier through
+-- ensure_usage_tracking_row(), so a subscriber stays on 'plus' until the
+-- webhook sets 'free'. Returns false when the user does not exist (for example
+-- an event for a deleted account), so the webhook can answer 200 instead of
+-- being retried.
+CREATE OR REPLACE FUNCTION public.set_user_tier(
+  p_user_id uuid,
+  p_tier text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_tier text := CASE WHEN p_tier = 'pro' THEN 'plus' ELSE p_tier END;
+  v_plus boolean;
+  v_id   uuid;
+BEGIN
+  IF coalesce(auth.role(), '') <> 'service_role' THEN
+    RAISE EXCEPTION 'not authorized' USING ERRCODE = '42501';
+  END IF;
+  IF v_tier IS NULL OR v_tier NOT IN ('free', 'plus') THEN
+    RAISE EXCEPTION 'invalid tier' USING ERRCODE = '22023';
+  END IF;
+  IF p_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_user_id) THEN
+    RETURN false;
+  END IF;
+
+  v_plus := (v_tier = 'plus');
+  v_id := public.ensure_usage_tracking_row(p_user_id, v_tier);
+
+  UPDATE public.user_usage_tracking t
+  SET tier                = v_tier,
+      photo_sources_limit = CASE WHEN v_plus THEN 999999 ELSE 5 END,
+      podcasts_limit      = CASE WHEN v_plus THEN 999999 ELSE 8 END,
+      updated_at          = now()
+  WHERE t.id = v_id;
+
+  INSERT INTO public.profiles (id, is_premium)
+  VALUES (p_user_id, v_plus)
+  ON CONFLICT (id) DO UPDATE SET is_premium = EXCLUDED.is_premium;
+
+  RETURN true;
+END;
+$$;
+
+COMMENT ON FUNCTION public.set_user_tier(uuid, text) IS
+  'Moves a user to the plus or free tier. Service role only; called by the revenuecat-webhook edge function.';
+
 -- ---- check_min_credits (edge functions only) ---------------------------------
 -- Called before paid work: rpc('check_min_credits', { p_user_id, p_minimum }).
 -- Callers read .has_credits and .balance.
@@ -1325,10 +1379,12 @@ REVOKE ALL ON FUNCTION public.cost_to_credits_internal(numeric)             FROM
 REVOKE ALL ON FUNCTION public.check_min_credits(uuid, integer)              FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.deduct_credits_internal(uuid, numeric, text)  FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.delete_user_data(uuid)                        FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_user_tier(uuid, text)                     FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.cost_to_credits_internal(numeric)            TO service_role;
 GRANT EXECUTE ON FUNCTION public.check_min_credits(uuid, integer)             TO service_role;
 GRANT EXECUTE ON FUNCTION public.deduct_credits_internal(uuid, numeric, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid)                       TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_user_tier(uuid, text)                    TO service_role;
 
 -- called by the app with the user's JWT (each one enforces self-or-service)
 -- and, for some, also by edge functions with the service role
