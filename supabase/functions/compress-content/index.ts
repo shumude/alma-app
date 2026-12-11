@@ -4,7 +4,7 @@ import { logCost, extractOpenRouterCost } from '../_shared/cost-tracker.ts';
 import { resolveCaller } from '../_shared/auth.ts';
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
 const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-const DEEPSEEK_MODEL = "amazon/nova-2-lite-v1:free";
+const DEEPSEEK_MODEL = "amazon/nova-2-lite-v1";
 const FALLBACK_MODEL = "gpt-5-nano-2025-08-07";
 const MAX_CONTENT_LENGTH = 600000; // 600k chars (~150k tokens)
 // --- CORS helper ---
